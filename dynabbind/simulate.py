@@ -199,6 +199,50 @@ def _context(cfg, system, seed, barostat: bool):
     return ctx, integ, sysc
 
 
+def _device_tag(ctx) -> str:
+    """Platform and, on CUDA, the device name - so a bad GPU names itself."""
+    import socket
+
+    host = socket.gethostname()
+    plat = ctx.getPlatform()
+    name = plat.getName()
+    try:
+        dev = plat.getPropertyValue(ctx, "DeviceName")
+    except Exception:
+        dev = ""
+    return f"{host} {name}" + (f" ({dev})" if dev else "")
+
+
+def _check_energy(ctx, replica: int, e0: float, e1: float) -> None:
+    """Guard against a GPU that returns corrupt arithmetic.
+
+    A solvated biomolecular system has a large negative potential energy, and
+    minimisation can only lower it. A positive or non-finite energy, or one
+    that rises, means the numbers are wrong rather than the structure: on a
+    faulty GPU this otherwise surfaces minutes later as an opaque
+    "Particle coordinate is NaN" during heating, after the real cause has
+    scrolled away. Fail here instead, naming the device.
+    """
+    import math
+
+    bad = None
+    if not (math.isfinite(e0) and math.isfinite(e1)):
+        bad = "energy is not finite"
+    elif e0 > 0 or e1 > 0:
+        bad = "potential energy is positive"
+    elif e1 > e0:
+        bad = "minimisation raised the energy"
+    if bad is None:
+        return
+    raise RuntimeError(
+        f"[rep{replica}] implausible energies on {_device_tag(ctx)}: {bad} "
+        f"({e0:,.0f} -> {e1:,.0f} kJ/mol). The solvated system is built on the "
+        f"CPU and was validated at prep, so this points at the compute device, "
+        f"not the structure. Re-run this replica elsewhere "
+        f"(sbatch --exclude=<node>) and report the node to your cluster admins."
+    )
+
+
 def _save_state(ctx, path: Path):
     import openmm as mm
 
@@ -239,8 +283,10 @@ def equilibrate(cfg: Config, replica: int) -> Path:
     e0 = ctx.getState(getEnergy=True).getPotentialEnergy()
     mm.LocalEnergyMinimizer.minimize(ctx, 10.0, int(md["minimize_max_iter"]))
     e1 = ctx.getState(getEnergy=True).getPotentialEnergy()
-    log.info("[rep%d] minimised %.0f -> %.0f kJ/mol", replica,
-             e0.value_in_unit(unit.kilojoule_per_mole), e1.value_in_unit(unit.kilojoule_per_mole))
+    kj0 = e0.value_in_unit(unit.kilojoule_per_mole)
+    kj1 = e1.value_in_unit(unit.kilojoule_per_mole)
+    log.info("[rep%d] minimised %.0f -> %.0f kJ/mol", replica, kj0, kj1)
+    _check_energy(ctx, replica, kj0, kj1)
 
     # heating
     n_heat = _steps(cfg, md["heat_ps"])
