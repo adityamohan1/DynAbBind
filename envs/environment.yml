@@ -1,0 +1,23 @@
+name: dynabbind
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - openmm>=8.2          # 8.6.1 tested with CUDA 12 (NVIDIA driver >= 525)
+  - pdbfixer
+  - mdtraj
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib
+  - pyyaml
+  - biopython
+  - anarci
+  - hmmer
+  - pymol-open-source
+  - apbs
+  - pip
+  - pytest
+  - pip:
+      - pdb2pqr

@@ -1,0 +1,25 @@
+# D1.3 Fv – hen egg-white lysozyme (PDB 1VFB). Chain A = VL, B = VH, C = HEL.
+project:
+  name: D1.3_HEL
+  outdir: results
+
+system:
+  input_pdb: 1VFB.pdb
+  heavy_chains: [B]        # leave all three null to auto-detect with ANARCI
+  light_chains: [A]
+  antigen_chains: [C]
+  numbering_scheme: imgt
+  ph: 7.4
+
+md:
+  production_ns: 100       # per replica
+  chunk_ns: 10
+  replicas: 3
+  report_interval_ps: 100  # 1000 frames per replica
+  full_system_interval_ps: 1000   # solvent frames every 1 ns for water bridges
+
+analysis:
+  skip_ns: 10
+  sasa_stride: 5
+  energy_stride: 2
+  mmgbsa_stride: 10

@@ -1,0 +1,27 @@
+# environments and build artefacts
+envs/*
+!envs/environment.yml
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+
+# pipeline outputs (regenerate with `dynabbind ... -c config.yaml`)
+results*/
+slurm_logs/
+examples/**/variants/*/results/
+examples/**/variants/comparison/
+*.xtc
+*.dcd
+*.chk
+*.pse
+*.dx
+io.mc
+*.log
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store

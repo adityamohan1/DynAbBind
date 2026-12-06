@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: >-
+  If you use DynAbBind, please cite it as below, and also cite the tools whose
+  methods it re-implements (DynaPIN, mdciao, getcontacts); see ACKNOWLEDGEMENTS.md.
+title: "DynAbBind: antibody-antigen molecular dynamics, interface hotspots and publication figures"
+type: software
+version: 0.2.0
+date-released: 2026-12-06
+license: MIT
+repository-code: "https://github.com/adityamohan1/DynAbBind"
+authors:
+  - given-names: "Aditya"
+    family-names: "Mohan"
+keywords: [molecular dynamics, antibody, epitope, paratope, OpenMM, PyMOL, hotspots]
+references:
+  - type: software
+    title: DynaPIN
+    authors: [{name: "CSB Karaca Lab"}]
+    repository-code: "https://github.com/CSB-KaracaLab/DynaPIN"
+    license: Apache-2.0
+  - type: article
+    title: "mdciao: Accessible Analysis and Visualization of Molecular Dynamics Simulation Data"
+    authors: [{family-names: "Pérez-Hernández", given-names: "Guillermo"}, {family-names: "Hildebrand", given-names: "Peter W."}]
+    journal: "PLoS Computational Biology"
+    year: 2025
+    repository-code: "https://github.com/gph82/mdciao"
+  - type: software
+    title: getcontacts
+    authors: [{name: "getcontacts developers"}]
+    repository-code: "https://github.com/getcontacts/getcontacts"
+    license: Apache-2.0
+  - type: software
+    title: chimenodes
+    authors: [{family-names: "Bhashyam", given-names: "Anirudh"}]
+    repository-code: "https://github.com/anirudhbhashyam/chimenodes"
+    license: MIT

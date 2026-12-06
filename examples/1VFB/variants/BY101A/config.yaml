@@ -1,0 +1,29 @@
+project:
+  name: D1.3_HEL_smoke_BY101A
+  outdir: results
+system:
+  input_pdb: ../../1VFB.pdb
+  heavy_chains:
+  - B
+  light_chains:
+  - A
+  antigen_chains:
+  - C
+  mutations:
+  - B:Y101A
+md:
+  platform: auto
+  heat_ps: 10
+  equil_nvt_ps: 10
+  equil_npt_ps: 20
+  minimize_max_iter: 500
+  production_ns: 0.08
+  chunk_ns: 0.04
+  report_interval_ps: 2
+  full_system_interval_ps: 10
+  replicas: 2
+analysis:
+  skip_ns: 0.01
+  sasa_stride: 2
+  energy_stride: 1
+  mmgbsa_stride: 4

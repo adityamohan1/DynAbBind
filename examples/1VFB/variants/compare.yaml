@@ -1,0 +1,5 @@
+outdir: comparison
+reference: WT
+variants:
+  WT: ../config_smoke.yaml
+  BY101A: BY101A/config.yaml

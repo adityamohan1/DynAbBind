@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dynabbind"
+version = "0.2.0"
+description = "Antibody-antigen MD, interface hotspot analysis and publication-grade figures"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Aditya Mohan" }]
+keywords = ["molecular dynamics", "antibody", "epitope", "paratope", "OpenMM", "PyMOL"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+# Core analysis + data figures. OpenMM, PDBFixer, ANARCI, PyMOL and APBS are
+# conda packages: install them with envs/environment.yml (see README).
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pandas>=2.0",
+    "matplotlib>=3.8",
+    "pyyaml>=6",
+    "mdtraj>=1.9.9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+dynabbind = "dynabbind.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/adityamohan1/DynAbBind"
+Issues = "https://github.com/adityamohan1/DynAbBind/issues"
+
+[tool.setuptools.packages.find]
+include = ["dynabbind*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
