@@ -3,14 +3,68 @@
 [![tests](https://github.com/adityamohan1/DynAbBind/actions/workflows/tests.yml/badge.svg)](https://github.com/adityamohan1/DynAbBind/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
-**DynAbBind** (*Dyn*amics of *Ab*-antigen *Bind*ing) runs explicit-solvent molecular
-dynamics of an antibody–antigen complex.
-It then finds the residues and interactions that hold the interface together
-and draws journal-ready figures of them: 13 vector data figures, a ray-traced
-structure gallery, residue-level close-ups and mutant comparisons. Everything is
-driven by one YAML file.
+**DynAbBind** (*Dyn*amics of *Ab*-antigen *Bind*ing) is a molecular-dynamics
+pipeline for antibody–antigen interfaces. It answers one question: **which
+residues and interactions actually hold this complex together, and how stable
+are they over time?**
+
+## Introduction
+
+A crystal structure or a docked or predicted model shows one snapshot of an
+antibody bound to its antigen. Many contacts in that snapshot are transient.
+Others, often a few CDR-H3 and CDR-L3 residues, carry most of the binding.
+Molecular dynamics separates the two, but turning trajectories into a clear
+answer usually means chaining several tools, each with its own conventions and
+plots.
+
+DynAbBind does the whole path from one YAML file:
+
+1. **Simulate.** It prepares the complex (repair, protonation, ANARCI/IMGT CDR
+   annotation, optional mutations) and runs independent explicit-solvent OpenMM
+   replicas. Runs are chunked and restartable, ready for SLURM GPU clusters.
+2. **Analyse the interface, frame by frame.** It computes:
+   * CAPRI quality (iRMSD, Fnat, DockQ) against the starting complex;
+   * contact frequencies;
+   * typed interactions: salt bridges, H-bonds, π-cation and π-stacking,
+     hydrophobic contacts and water bridges, each with its occupancy;
+   * Levy core/rim/support burial classes;
+   * per-residue interaction energies and MM/GBSA.
+
+   These are combined into a **consensus hotspot score** for every paratope and
+   epitope residue, with replica-to-replica error bars.
+3. **Compare variants.** Point mutants are matched residue by residue to the
+   wild type, giving Δ-energy, Δ-contact and Δ-hotspot maps and an
+   interaction-fingerprint comparison.
+4. **Report.** It draws 13 data figures and ray-traced PyMOL structure figures:
+   * hotspot surfaces;
+   * open-book APBS electrostatics;
+   * residue-level interaction close-ups with occupancies;
+   * translucent and glow styles.
+
+   All of them share one colour and type system, and the PDF/SVG output keeps
+   text editable.
+
+It also analyses trajectories from GROMACS, AMBER or Desmond (skip the MD
+stages), so the interface analysis can be used on its own.
+
+```mermaid
+flowchart LR
+    A[PDB complex] --> B[prep<br/>repair · protonate · CDRs · mutate]
+    B --> C[simulate<br/>OpenMM replicas on GPU]
+    X[external trajectories<br/>GROMACS / AMBER / Desmond] -.-> D
+    C --> D[analyze<br/>QC · contacts · interactions ·<br/>burial · energies · hotspot score]
+    D --> E[figures<br/>data plots + structure renders]
+    D --> F[compare<br/>WT vs mutants]
+```
 
 ![Structure gallery](docs/images/fig14_structure_gallery.png)
+*Example output for the D1.3–lysozyme complex (PDB 1VFB):*
+
+* ***a*** epitope surface coloured by hotspot score;
+* ***b*** H-bond donor/acceptor map of the paratope, with the epitope residues
+  that contact it;
+* ***c*** open-book electrostatics;
+* ***d*** open-book hotspot footprint.
 
 > **Built on the ideas of [DynaPIN](https://github.com/CSB-KaracaLab/DynaPIN),
 > [mdciao](https://github.com/gph82/mdciao) and
