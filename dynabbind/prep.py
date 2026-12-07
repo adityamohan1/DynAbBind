@@ -104,7 +104,7 @@ def run_prep(cfg: Config) -> pd.DataFrame:
 
     fixer = PDBFixer(filename=src)
     wanted = set((sysc.get("heavy_chains") or []) + (sysc.get("light_chains") or [])
-                 + (sysc.get("antigen_chains") or []))
+                 + (sysc.get("scfv_chains") or []) + (sysc.get("antigen_chains") or []))
     if wanted:
         drop = [c.id for c in fixer.topology.chains() if c.id not in wanted]
         if drop:
@@ -160,7 +160,8 @@ def run_prep(cfg: Config) -> pd.DataFrame:
     n_ag = (table.group == "antigen").sum()
     if n_ab == 0 or n_ag == 0:
         raise RuntimeError(f"Need antibody and antigen residues; got {n_ab} / {n_ag}. "
-                           "Set system.heavy_chains / light_chains / antigen_chains.")
+                           "Set system.heavy_chains / light_chains / scfv_chains / "
+                           "antigen_chains.")
     log.info("Residues: antibody=%d antigen=%d, CDR residues=%d", n_ab, n_ag, table.is_cdr.sum())
     return table
 

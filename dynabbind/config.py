@@ -15,9 +15,10 @@ DEFAULTS: dict = {
     "project": {"name": "complex", "outdir": "results"},
     "system": {
         "input_pdb": None,
-        # Chain roles. Leave heavy/light/antigen null to auto-detect with ANARCI.
+        # Chain roles. Leave them null to auto-detect with ANARCI.
         "heavy_chains": None,
         "light_chains": None,
+        "scfv_chains": None,             # single chain carrying both VH and VL
         "antigen_chains": None,
         "numbering_scheme": "imgt",      # imgt | kabat | chothia (CDR definitions follow the scheme)
         "keep_waters": False,            # keep crystallographic waters

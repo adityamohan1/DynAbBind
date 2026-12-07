@@ -117,12 +117,14 @@ def annotate_chains(chains: list[dict], cfg_system: dict) -> dict:
     scheme = cfg_system.get("numbering_scheme", "imgt")
     heavy = set(cfg_system.get("heavy_chains") or [])
     light = set(cfg_system.get("light_chains") or [])
+    scfv = set(cfg_system.get("scfv_chains") or [])
     antigen = set(cfg_system.get("antigen_chains") or [])
     use_anarci = have_anarci()
     if not use_anarci:
         log.warning("ANARCI not importable: CDRs will not be annotated.")
-        if not (heavy or light):
-            raise RuntimeError("ANARCI unavailable: set system.heavy_chains/light_chains in the config.")
+        if not (heavy or light or scfv):
+            raise RuntimeError("ANARCI unavailable: set system.heavy_chains / "
+                               "light_chains / scfv_chains in the config.")
 
     out = {}
     for ch in chains:
@@ -139,6 +141,8 @@ def annotate_chains(chains: list[dict], cfg_system: dict) -> dict:
             role = "heavy"
         elif cid in light:
             role = "light"
+        elif cid in scfv:
+            role = "scfv"
         elif classes == {"H", "L"}:
             role = "scfv"
         elif classes == {"H"}:
