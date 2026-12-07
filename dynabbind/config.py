@@ -53,6 +53,9 @@ DEFAULTS: dict = {
     },
     "analysis": {
         "skip_ns": 10.0,                 # equilibration window dropped from statistics
+        "max_ns": None,                  # cap the analysed window (None = to the end of
+                                         # each replica). Set it to compare replicas or
+                                         # systems of unequal length over equal time.
         "stride": 1,
         "contact_cutoff_A": 4.5,         # mdciao default, closest heavy atom
         "native_contact_cutoff_A": 5.0,  # CAPRI Fnat
