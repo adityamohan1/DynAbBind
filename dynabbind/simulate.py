@@ -94,16 +94,81 @@ def _make_reporter(path, interval, idx):
 # ------------------------------------------------------------------------------
 # system building (once per project)
 # ------------------------------------------------------------------------------
-def build_system(cfg: Config):
-    import openmm as mm
-    from openmm import app, unit
+def _write_atomic(path: Path, write) -> None:
+    """Write via a temp file and rename, so a concurrent reader sees either the
+    old file or the new one - never a half-written one."""
+    tmp = path.with_name(path.name + f".tmp.{os.getpid()}")
+    try:
+        with open(tmp, "w") as fh:
+            write(fh)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
-    md = cfg["md"]
+
+def _claim_build(sys_xml: Path, start_pdb: Path, timeout_s: float = 3600.0,
+                 stale_s: float = 7200.0) -> bool:
+    """Decide whether THIS process builds the solvated system.
+
+    Every replica of a system is a separate Slurm array task running this same
+    code, and they must all share one solvated system - they are meant to
+    differ by velocity seed alone. Unserialised, several of them solvate at
+    once and overwrite each other, and a reader gets a PDB with null bytes in
+    the coordinate columns (or, worse, an intact PDB paired with another
+    process's system.xml, where an ion sits at a water's index).
+
+    Returns True to build, False once another task has finished building.
+    """
+    lock = sys_xml.parent / ".build_system.lock"
+    deadline = time.time() + timeout_s
+    while True:
+        if sys_xml.exists() and start_pdb.exists():
+            return False
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, f"pid {os.getpid()} at {time.time():.0f}\n".encode())
+            os.close(fd)
+            return True
+        except FileExistsError:
+            pass
+        try:                      # a task killed mid-build leaves the lock behind
+            if time.time() - lock.stat().st_mtime > stale_s:
+                log.warning("Removing a stale build lock (%s)", lock)
+                lock.unlink(missing_ok=True)
+                continue
+        except FileNotFoundError:
+            continue              # holder released it; loop and re-test
+        if time.time() > deadline:
+            raise RuntimeError(
+                f"Waited {timeout_s/60:.0f} min for another replica to build the "
+                f"solvated system and it never appeared. If no sibling job is "
+                f"running, delete {lock} and resubmit."
+            )
+        time.sleep(5.0)
+
+
+def build_system(cfg: Config):
     sys_xml = cfg.path("md", "system.xml")
     start_pdb = cfg.path("md", "solvated.pdb")
     if sys_xml.exists() and start_pdb.exists():
         log.info("Re-using solvated system %s", sys_xml)
         return
+    if not _claim_build(sys_xml, start_pdb):
+        log.info("Another replica built the solvated system; re-using %s", sys_xml)
+        return
+    lock = sys_xml.parent / ".build_system.lock"
+    try:
+        _build_system_locked(cfg, sys_xml, start_pdb)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _build_system_locked(cfg: Config, sys_xml: Path, start_pdb: Path):
+    import openmm as mm
+    from openmm import app, unit
+
+    md = cfg["md"]
     pdb = app.PDBFile(str(cfg.path("prep", "complex_H.pdb")))
     ff = app.ForceField(*md["forcefield"])
     modeller = app.Modeller(pdb.topology, pdb.positions)
@@ -131,10 +196,12 @@ def build_system(cfg: Config):
     restr.setName("PositionRestraint")
     system.addForce(restr)
 
-    with open(sys_xml, "w") as fh:
-        fh.write(mm.XmlSerializer.serialize(system))
-    with open(start_pdb, "w") as fh:
-        app.PDBFile.writeFile(modeller.topology, modeller.positions, fh, keepIds=True)
+    # Atomic, and the PDB last: _claim_build tests for both, so a reader that
+    # sees the PDB is guaranteed a complete system.xml written by this same
+    # process - never one process's XML beside another's co-ordinates.
+    _write_atomic(sys_xml, lambda fh: fh.write(mm.XmlSerializer.serialize(system)))
+    _write_atomic(start_pdb, lambda fh: app.PDBFile.writeFile(
+        modeller.topology, modeller.positions, fh, keepIds=True))
     n_water = sum(1 for r in modeller.topology.residues() if r.name == "HOH")
     write_json({"n_atoms": modeller.topology.getNumAtoms(), "n_protein_atoms": n_protein,
                 "n_waters": n_water,

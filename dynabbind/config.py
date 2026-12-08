@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 
 import yaml
@@ -155,8 +156,15 @@ class Config(dict):
 
 
 def write_json(obj, path: Path) -> None:
-    with open(path, "w") as fh:
-        json.dump(obj, fh, indent=2, default=str)
+    # Temp file plus rename: a reader never sees a half-written JSON document.
+    tmp = path.with_name(path.name + f".tmp.{os.getpid()}")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(obj, fh, indent=2, default=str)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def read_json(path: Path):

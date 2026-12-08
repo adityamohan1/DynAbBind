@@ -78,3 +78,78 @@ def test_message_survives_a_nonfinite_start():
     with pytest.raises(RuntimeError) as exc:
         _check_energy(CTX, 1, float("nan"), float("nan"))
     assert "non-finite ->" in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# The solvated system is built once and shared by every replica of a system.
+# Replicas are separate Slurm array tasks, so the build has to be serialised.
+# ---------------------------------------------------------------------------
+import threading
+import time
+
+from dynabbind.simulate import _claim_build, _write_atomic
+
+
+def test_exactly_one_replica_builds(tmp_path):
+    sys_xml, solv = tmp_path / "system.xml", tmp_path / "solvated.pdb"
+    won, errors = [], []
+
+    def worker():
+        try:
+            w = _claim_build(sys_xml, solv, timeout_s=30.0)
+            won.append(w)
+            if w:                      # the winner builds, slowly
+                time.sleep(0.3)
+                _write_atomic(sys_xml, lambda fh: fh.write("<System/>"))
+                _write_atomic(solv, lambda fh: fh.write("ATOM\n"))
+                (tmp_path / ".build_system.lock").unlink(missing_ok=True)
+        except Exception as exc:       # noqa: BLE001 - surfaced by the assert
+            errors.append(exc)
+
+    ts = [threading.Thread(target=worker) for _ in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=60)
+
+    assert not errors, errors
+    assert sum(bool(w) for w in won) == 1, f"expected one builder, got {won}"
+    assert len(won) == 8
+
+
+def test_losers_see_a_complete_file(tmp_path):
+    """The PDB is written last, so its presence implies a complete system.xml."""
+    sys_xml, solv = tmp_path / "system.xml", tmp_path / "solvated.pdb"
+    _write_atomic(sys_xml, lambda fh: fh.write("<System/>"))
+    _write_atomic(solv, lambda fh: fh.write("ATOM\n"))
+    assert _claim_build(sys_xml, solv, timeout_s=1.0) is False
+
+
+def test_stale_lock_is_reclaimed(tmp_path):
+    sys_xml, solv = tmp_path / "system.xml", tmp_path / "solvated.pdb"
+    lock = tmp_path / ".build_system.lock"
+    lock.write_text("pid 1 at 0")
+    import os as _os
+    _os.utime(lock, (0, 0))            # ancient: the holder is long gone
+    assert _claim_build(sys_xml, solv, timeout_s=5.0, stale_s=1.0) is True
+
+
+def test_write_atomic_leaves_no_temp_file(tmp_path):
+    target = tmp_path / "out.txt"
+    _write_atomic(target, lambda fh: fh.write("done"))
+    assert target.read_text() == "done"
+    assert list(tmp_path.glob("*.tmp*")) == []
+
+
+def test_write_atomic_does_not_clobber_on_failure(tmp_path):
+    target = tmp_path / "out.txt"
+    _write_atomic(target, lambda fh: fh.write("good"))
+
+    def boom(fh):
+        fh.write("partial")
+        raise RuntimeError("writer died")
+
+    with pytest.raises(RuntimeError):
+        _write_atomic(target, boom)
+    assert target.read_text() == "good"        # the old file survived intact
+    assert list(tmp_path.glob("*.tmp*")) == []
