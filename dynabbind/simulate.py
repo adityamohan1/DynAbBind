@@ -213,32 +213,68 @@ def _device_tag(ctx) -> str:
     return f"{host} {name}" + (f" ({dev})" if dev else "")
 
 
-def _check_energy(ctx, replica: int, e0: float, e1: float) -> None:
-    """Guard against a GPU that returns corrupt arithmetic.
+def _clash_note(ctx, topology) -> str:
+    """Name the atoms carrying the largest force, so a clashing input structure
+    identifies itself instead of hiding behind a single bad energy number.
 
-    A solvated biomolecular system has a large negative potential energy, and
-    minimisation can only lower it. A positive or non-finite energy, or one
-    that rises, means the numbers are wrong rather than the structure: on a
-    faulty GPU this otherwise surfaces minutes later as an opaque
-    "Particle coordinate is NaN" during heating, after the real cause has
-    scrolled away. Fail here instead, naming the device.
+    Call this BEFORE minimising - afterwards the clash is gone and the forces
+    say nothing.
+    """
+    import numpy as np
+    from openmm import unit
+
+    try:
+        f = ctx.getState(getForces=True).getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.nanometer)
+        mag = np.linalg.norm(np.asarray(f), axis=1)
+        # a non-finite force is the most interesting one, so rank it highest
+        mag = np.where(np.isfinite(mag), mag, np.inf)
+        atoms = list(topology.atoms())
+        names = []
+        for i in np.argsort(mag)[::-1][:3]:
+            a = atoms[int(i)]
+            ch = getattr(a.residue.chain, "id", a.residue.chain.index)
+            names.append(f"{ch}:{a.residue.name}{a.residue.id}:{a.name}")
+        return "worst-force atoms: " + ", ".join(names)
+    except Exception:            # diagnostics must never mask the real error
+        return "worst-force atoms: unavailable"
+
+
+def _check_energy(ctx, replica: int, e0: float, e1: float) -> None:
+    """Guard against a compute device returning corrupt arithmetic.
+
+    The energy that has to be sane is the one AFTER minimisation: a solvated
+    biomolecular system settles to a large negative potential energy. The
+    pre-minimisation energy is not a device test at all - a freshly solvated
+    structure can legitimately start non-finite or hugely positive when two
+    atoms nearly superpose (an overlapping side chain, a hydroxyl hydrogen
+    placed on a neighbour), and removing exactly that is what minimisation is
+    for. Judging it as corruption rejects recoverable systems and, worse,
+    blames the GPU for a defect in the input co-ordinates.
+
+    So: fail when the minimised energy is non-finite or positive, or when
+    minimisation moved uphill from a sane start. Those cannot happen on
+    hardware that is adding up correctly, and on a faulty GPU they otherwise
+    surface minutes later as an opaque "Particle coordinate is NaN" during
+    heating, after the real cause has scrolled away.
     """
     import math
 
     bad = None
-    if not (math.isfinite(e0) and math.isfinite(e1)):
-        bad = "energy is not finite"
-    elif e0 > 0 or e1 > 0:
-        bad = "potential energy is positive"
-    elif e1 > e0:
+    if not math.isfinite(e1):
+        bad = "minimised energy is not finite"
+    elif e1 > 0:
+        bad = "minimised potential energy is positive"
+    elif math.isfinite(e0) and e0 <= 0 and e1 > e0:
         bad = "minimisation raised the energy"
     if bad is None:
         return
+    start = f"{e0:,.0f}" if math.isfinite(e0) else "non-finite"
     raise RuntimeError(
         f"[rep{replica}] implausible energies on {_device_tag(ctx)}: {bad} "
-        f"({e0:,.0f} -> {e1:,.0f} kJ/mol). The solvated system is built on the "
-        f"CPU and was validated at prep, so this points at the compute device, "
-        f"not the structure. Re-run this replica elsewhere "
+        f"({start} -> {e1:,.0f} kJ/mol). Minimisation cannot end here on a "
+        f"device that is adding up correctly, so this points at the compute "
+        f"device rather than the structure. Re-run this replica elsewhere "
         f"(sbatch --exclude=<node>) and report the node to your cluster admins."
     )
 
@@ -281,11 +317,19 @@ def equilibrate(cfg: Config, replica: int) -> Path:
     ctx.setParameter("k_restr", k0)
     import openmm as mm
     e0 = ctx.getState(getEnergy=True).getPotentialEnergy()
+    kj0 = e0.value_in_unit(unit.kilojoule_per_mole)
+    # A bad starting energy means clashing input co-ordinates, not a bad GPU.
+    # Record which atoms before minimisation removes the evidence.
+    clash = "" if (math.isfinite(kj0) and kj0 <= 0) else _clash_note(ctx, pdb.topology)
     mm.LocalEnergyMinimizer.minimize(ctx, 10.0, int(md["minimize_max_iter"]))
     e1 = ctx.getState(getEnergy=True).getPotentialEnergy()
-    kj0 = e0.value_in_unit(unit.kilojoule_per_mole)
     kj1 = e1.value_in_unit(unit.kilojoule_per_mole)
     log.info("[rep%d] minimised %.0f -> %.0f kJ/mol", replica, kj0, kj1)
+    if clash:
+        log.warning("[rep%d] pre-minimisation energy was %s: the input structure has "
+                    "an atom clash, which minimisation is expected to resolve - %s",
+                    replica, "non-finite" if not math.isfinite(kj0) else f"{kj0:,.0f} kJ/mol",
+                    clash)
     _check_energy(ctx, replica, kj0, kj1)
 
     # heating
