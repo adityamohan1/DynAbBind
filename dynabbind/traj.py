@@ -139,9 +139,20 @@ def load_replicas(cfg: Config, sysm: System, full_system: bool = False) -> dict[
         elif t.n_frames > 1 and np.allclose(t.time, t.time[0]):
             t.time = np.arange(t.n_frames) * cfg["md"]["report_interval_ps"]
         keep = t.time >= t.time[0] + an["skip_ns"] * 1000.0
+        max_ns = an.get("max_ns")
+        if max_ns:
+            # Cap the window so replicas of unequal length are compared over the
+            # same simulated time. Without this an interim comparison rewards
+            # whichever system the queue happened to start first.
+            keep &= t.time <= t.time[0] + float(max_ns) * 1000.0
         if keep.sum() < 2:
-            log.warning("%s: fewer than 2 frames after skip_ns=%s; keeping all", rep, an["skip_ns"])
+            log.warning("%s: fewer than 2 frames in window skip_ns=%s max_ns=%s; keeping all",
+                        rep, an["skip_ns"], max_ns)
             keep[:] = True
+        else:
+            w = t.time[keep]
+            log.info("%s: window %.1f-%.1f ns (%d frames)",
+                     rep, w[0] / 1000.0, w[-1] / 1000.0, keep.sum())
         t = t[np.where(keep)[0][:: int(an["stride"])]]
         if full_system:
             # protein atoms come first in the solvated topology

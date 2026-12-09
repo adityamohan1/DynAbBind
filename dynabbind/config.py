@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 
 import yaml
@@ -15,9 +16,10 @@ DEFAULTS: dict = {
     "project": {"name": "complex", "outdir": "results"},
     "system": {
         "input_pdb": None,
-        # Chain roles. Leave heavy/light/antigen null to auto-detect with ANARCI.
+        # Chain roles. Leave them null to auto-detect with ANARCI.
         "heavy_chains": None,
         "light_chains": None,
+        "scfv_chains": None,             # single chain carrying both VH and VL
         "antigen_chains": None,
         "numbering_scheme": "imgt",      # imgt | kabat | chothia (CDR definitions follow the scheme)
         "keep_waters": False,            # keep crystallographic waters
@@ -53,6 +55,9 @@ DEFAULTS: dict = {
     },
     "analysis": {
         "skip_ns": 10.0,                 # equilibration window dropped from statistics
+        "max_ns": None,                  # cap the analysed window (None = to the end of
+                                         # each replica). Set it to compare replicas or
+                                         # systems of unequal length over equal time.
         "stride": 1,
         "contact_cutoff_A": 4.5,         # mdciao default, closest heavy atom
         "native_contact_cutoff_A": 5.0,  # CAPRI Fnat
@@ -151,8 +156,15 @@ class Config(dict):
 
 
 def write_json(obj, path: Path) -> None:
-    with open(path, "w") as fh:
-        json.dump(obj, fh, indent=2, default=str)
+    # Temp file plus rename: a reader never sees a half-written JSON document.
+    tmp = path.with_name(path.name + f".tmp.{os.getpid()}")
+    try:
+        with open(tmp, "w") as fh:
+            json.dump(obj, fh, indent=2, default=str)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def read_json(path: Path):
